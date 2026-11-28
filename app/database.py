@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # Vigencia de los enlaces de invitación.
     INVITE_TTL_HOURS: int = 72
 
+    # Clave de la API de Claude (extracción de pedidos desde correos). Opcional.
+    ANTHROPIC_API_KEY: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

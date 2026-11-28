@@ -251,3 +251,45 @@ class MovimientoCaja(Base):
     __table_args__ = (
         CheckConstraint(tipo.in_(['cuota', 'gasto_fijo', 'margen_cobrado', 'otro']), name='chk_tipo_caja_valido'),
     )
+
+
+# ==============================================================================
+# Cotizador de producto final y maquila
+# ==============================================================================
+
+class ParametroCosteo(Base):
+    """Parámetros de costeo editables por producto (sobrescriben DEFAULT_PARAMS)."""
+    __tablename__ = "parametros_costeo"
+
+    producto = Column(String, primary_key=True)  # cafe_tostado | pasta_cacao | chocolate
+    data = Column(JSON, nullable=False)
+    actualizado_por = Column(String, nullable=True)
+    actualizado_at = Column(DateTime, nullable=True)
+
+
+class Cotizacion(Base):
+    __tablename__ = "cotizaciones"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    numero = Column(String, nullable=False, unique=True, index=True)  # COT-2026-0001
+    fecha = Column(Date, nullable=False)                               # fecha Lima
+    estado = Column(String, nullable=False, default="borrador")        # borrador | enviada | aceptada | rechazada
+    cliente_nombre = Column(String, nullable=False)
+    cliente_empresa = Column(String, nullable=True)
+    cliente_email = Column(String, nullable=True)
+    cliente_pais = Column(String, nullable=True)
+    cliente_doc = Column(String, nullable=True)                        # RUC / Tax ID
+    moneda = Column(String, nullable=False, default="PEN")             # PEN | USD
+    tipo_cambio = Column(Float, nullable=True)                         # S/ por US$ (si moneda USD)
+    validez_dias = Column(Integer, nullable=False, default=15)
+    condiciones = Column(String, nullable=True)                        # plazo, pago, entrega (texto libre)
+    notas_internas = Column(String, nullable=True)
+    items = Column(JSON, nullable=False)                               # ver app/quotes.py
+    total_pen = Column(Float, nullable=False)
+    total_moneda = Column(Float, nullable=False)
+    origen = Column(String, nullable=False, default="manual")          # manual | correo
+    texto_origen = Column(String, nullable=True)                       # correo/pregunta original
+    creado_por = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    actualizado_por = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)

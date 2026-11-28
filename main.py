@@ -15,6 +15,7 @@ from app.migrations import run_migrations
 from app.ratelimit import limiter
 from app.accounts import router as accounts_router, session_response
 from app.prices import router as prices_router
+from app.quotes import router as quotes_router
 from app.pricing import today_lima, parity_skg
 from app import roles
 from app import models
@@ -49,6 +50,8 @@ app.state.limiter = limiter
 app.include_router(accounts_router)
 # Precio del día y calculadora de compra (etapa 2).
 app.include_router(prices_router)
+# Cotizador de producto final y maquila.
+app.include_router(quotes_router)
 
 
 @app.exception_handler(RateLimitExceeded)
