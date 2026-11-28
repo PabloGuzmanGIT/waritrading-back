@@ -221,3 +221,29 @@ def summarize(lines: list[dict], margen_pct: float, precio_manual: Optional[floa
         **({"precio_kg": round(precio / kg, 2)} if kg else {}),
         **({"precio_unidad": round(precio / unidades, 2)} if unidades else {}),
     }
+
+
+def default_description(item: dict, lang: str = "es") -> str:
+    """Descripción automática de un ítem (la que se usa si el usuario no escribe una)."""
+    prod = item.get("producto")
+    g = int(item.get("peso_unidad_g") or DEFAULT_PARAMS.get(prod, {}).get("peso_unidad_g", 0) or 0)
+    maq = item.get("modalidad") == "maquila"
+    if lang == "en":
+        if prod == "cafe_tostado":
+            d = f"Roasted coffee, {'ground' if item.get('molido') else 'whole bean'}, {g} g bags"
+        elif prod == "pasta_cacao":
+            d = f"Cocoa mass 100 %, {g} g tablets"
+        elif prod == "chocolate":
+            d = f"Chocolate {float(item.get('porcentaje_cacao') or 70):.0f} % cocoa, {g} g bars"
+        else:
+            d = "Product"
+        return d + (" (toll processing)" if maq else "")
+    if prod == "cafe_tostado":
+        d = f"Café tostado {'molido' if item.get('molido') else 'en grano'}, bolsas de {g} g"
+    elif prod == "pasta_cacao":
+        d = f"Pasta de cacao 100 %, tabletas de {g} g"
+    elif prod == "chocolate":
+        d = f"Chocolate {float(item.get('porcentaje_cacao') or 70):.0f} % cacao, tabletas de {g} g"
+    else:
+        d = "Producto"
+    return d + (" (maquila)" if maq else "")

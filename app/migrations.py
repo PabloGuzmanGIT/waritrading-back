@@ -29,6 +29,11 @@ _ADD_COLUMNS = {
     "lotes_dashboard": [
         ("comentario", "TEXT"),
     ],
+    "cotizaciones": [
+        ("enviado_at", "TIMESTAMP"),
+        ("enviado_a", "VARCHAR"),
+        ("enviado_por", "VARCHAR"),
+    ],
     "precios_diarios": [
         ("precio_zona_skg", "FLOAT"),
         ("margen_objetivo_skg", "FLOAT"),

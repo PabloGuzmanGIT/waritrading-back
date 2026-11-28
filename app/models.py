@@ -293,3 +293,6 @@ class Cotizacion(Base):
     created_at = Column(DateTime, nullable=False)
     actualizado_por = Column(String, nullable=True)
     updated_at = Column(DateTime, nullable=True)
+    enviado_at = Column(DateTime, nullable=True)                       # último envío por correo
+    enviado_a = Column(String, nullable=True)
+    enviado_por = Column(String, nullable=True)

@@ -15,16 +15,18 @@ Todo en S/; el total en la moneda de la cotización = total_pen ÷ tipo_cambio.
 import datetime
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app import models, roles
 from app.audit import log_action
 from app.auth import check_role
-from app.database import get_db
+from app.database import get_db, settings
+from app.notifications import build_quote_email, send_email_result
+from app.quote_pdf import build_quote_pdf
 from app.pricing import today_lima
-from app.quoting import DEFAULT_PARAMS, PRODUCT_CODES, calculate_item, merged_params, summarize
+from app.quoting import DEFAULT_PARAMS, PRODUCT_CODES, calculate_item, default_description, merged_params, summarize
 from app.timeutil import utcnow
 
 router = APIRouter()
@@ -161,15 +163,7 @@ def _line_out(l: QuoteLine) -> dict:
 
 
 def _default_description(item: QuoteItemIn, out: dict) -> str:
-    if item.producto == "cafe_tostado":
-        d = f"Café tostado {'molido' if item.molido else 'en grano'}, bolsas de {int(out['peso_unidad_g'])} g"
-    elif item.producto == "pasta_cacao":
-        d = f"Pasta de cacao 100 %, tabletas de {int(out['peso_unidad_g'])} g"
-    elif item.producto == "chocolate":
-        d = f"Chocolate {out.get('porcentaje_cacao') or 70:.0f} % cacao, tabletas de {int(out['peso_unidad_g'])} g"
-    else:
-        d = "Producto"
-    return d + (" (maquila)" if item.modalidad == "maquila" else "")
+    return default_description({**out, "modalidad": item.modalidad, "molido": item.molido}, "es")
 
 
 def _strip_costs(item: dict) -> dict:
@@ -190,6 +184,8 @@ def _quote_out(q: models.Cotizacion, role: str) -> dict:
         "origen": q.origen, "creado_por": q.creado_por, "created_at": q.created_at,
         "actualizado_por": q.actualizado_por, "updated_at": q.updated_at,
     }
+    out["enviado_at"] = q.enviado_at
+    out["enviado_a"] = q.enviado_a
     if role == roles.ADMIN:
         out["notas_internas"] = q.notas_internas
         out["texto_origen"] = q.texto_origen
@@ -395,3 +391,58 @@ def delete_quote(quote_id: int, db: Session = Depends(get_db), admin: dict = Dep
     db.delete(q)
     db.commit()
     return {"status": "ok"}
+
+
+# ------------------------------------------------------------------------------
+# PDF y envío por correo
+# ------------------------------------------------------------------------------
+
+class SendIn(BaseModel):
+    para: List[EmailStr] = Field(min_length=1, max_length=5)
+    cc: List[EmailStr] = Field(default_factory=list, max_length=5)
+    mensaje: str = Field(default="", max_length=4000)
+    idioma: Literal["es", "en"] = "es"
+
+
+def _default_lang(q: models.Cotizacion) -> str:
+    return "en" if q.moneda == "USD" else "es"
+
+
+@router.get("/api/cotizaciones/{quote_id}/pdf")
+def quote_pdf(quote_id: int, idioma: Optional[Literal["es", "en"]] = None,
+              db: Session = Depends(get_db), user: dict = Depends(staff)):
+    q = _get_visible(db, quote_id, user)
+    pdf = build_quote_pdf(q, idioma or _default_lang(q))
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{q.numero}.pdf"', "Cache-Control": "no-store"},
+    )
+
+
+@router.post("/api/cotizaciones/{quote_id}/enviar")
+def send_quote(quote_id: int, data: SendIn, db: Session = Depends(get_db), user: dict = Depends(staff)):
+    """Envía el PDF al cliente, siempre con copia al correo del admin."""
+    q = _get_visible(db, quote_id, user)
+    to = [e.lower() for e in data.para]
+    cc = []
+    for e in [*settings.admin_notify_list, user["email"], *[x.lower() for x in data.cc]]:
+        if e and e not in to and e not in cc:
+            cc.append(e)
+    reply_to = settings.admin_notify_list[0] if settings.admin_notify_list else user["email"]
+
+    pdf = build_quote_pdf(q, data.idioma)
+    payload = build_quote_email(q, pdf, to, cc, data.idioma, data.mensaje, user["name"], reply_to)
+    ok, detail = send_email_result(payload, f"cotización {q.numero}")
+    if not ok:
+        raise HTTPException(status_code=502, detail=detail)
+
+    q.enviado_at = utcnow()
+    q.enviado_a = ", ".join(to)
+    q.enviado_por = user["email"]
+    if q.estado == "borrador":
+        q.estado = "enviada"
+    log_action(db, user["email"], "cotizacion.send", "cotizacion", q.numero,
+               {"para": to, "cc": cc, "idioma": data.idioma, "total": q.total_moneda, "moneda": q.moneda})
+    db.commit()
+    return {"status": "ok", "para": to, "cc": cc, "estado": q.estado, "enviado_at": q.enviado_at}

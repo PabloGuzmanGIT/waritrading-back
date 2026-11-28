@@ -74,9 +74,15 @@ def send_contact_notification(contact) -> None:
 
 def send_email(payload: dict, kind: str) -> None:
     """Envía un correo por Resend. Nunca lanza: los errores solo se registran."""
+    send_email_result(payload, kind)
+
+
+def send_email_result(payload: dict, kind: str) -> tuple[bool, str]:
+    """Como send_email, pero informa si salió: (ok, detalle). Para envíos que el
+    usuario espera ver confirmados (p. ej. una cotización a un cliente)."""
     if not settings.email_enabled or not payload.get("to"):
         logger.warning("Correo '%s' omitido: faltan variables de correo o destinatario.", kind)
-        return
+        return False, "El envío de correos no está configurado (RESEND_API_KEY / CONTACT_EMAIL_FROM)."
     payload = {"from": settings.CONTACT_EMAIL_FROM, **payload}
     request = urllib.request.Request(
         RESEND_URL,
@@ -89,13 +95,16 @@ def send_email(payload: dict, kind: str) -> None:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=10):
+        with urllib.request.urlopen(request, timeout=20):
             pass
+        return True, ""
     except urllib.error.HTTPError as exc:
         detail = exc.read(300).decode("utf-8", "replace")
         logger.error("Resend rechazó el correo '%s' (%s): %s", kind, exc.code, detail)
+        return False, f"El servicio de correo rechazó el envío ({exc.code})."
     except Exception as exc:
         logger.error("No se pudo enviar el correo '%s': %s", kind, exc)
+        return False, "No se pudo conectar con el servicio de correo."
 
 
 ROLE_LABELS = {
@@ -145,3 +154,32 @@ def build_new_account_alert(user) -> dict:
         "text": f"Se registró una cuenta nueva (ya está activa):\n\n{summary}\n\n"
                 f"Revísala en {settings.PUBLIC_SITE_URL.rstrip('/')}/es/portal/users\n",
     }
+
+
+def build_quote_email(q, pdf_bytes: bytes, to: list[str], cc: list[str], lang: str, message: str,
+                      sender_name: str, reply_to: str) -> dict:
+    """Correo al cliente con la cotización en PDF adjunta."""
+    import base64
+
+    total = f"{'US$' if q.moneda == 'USD' else 'S/'} {q.total_moneda:,.2f}"
+    if lang == "en":
+        subject = f"Quotation {q.numero} - Wari Trading Foods"
+        body = (message.strip() + "\n\n" if message.strip() else
+                f"Dear {q.cliente_nombre},\n\nPlease find attached our quotation {q.numero}.\n\n")
+        body += f"Total: {total}\nValid for {q.validez_dias} days.\n\nBest regards,\n{sender_name}\nWari Trading Foods"
+    else:
+        subject = f"Cotización {q.numero} - Wari Trading Foods"
+        body = (message.strip() + "\n\n" if message.strip() else
+                f"Estimado(a) {q.cliente_nombre}:\n\nAdjuntamos la cotización {q.numero}.\n\n")
+        body += f"Total: {total}\nVálida por {q.validez_dias} días.\n\nSaludos cordiales,\n{sender_name}\nWari Trading Foods"
+    payload = {
+        "to": to,
+        "subject": subject,
+        "text": body,
+        "attachments": [{"filename": f"{q.numero}.pdf", "content": base64.b64encode(pdf_bytes).decode("ascii")}],
+    }
+    if cc:
+        payload["cc"] = cc
+    if reply_to:
+        payload["reply_to"] = reply_to
+    return payload
