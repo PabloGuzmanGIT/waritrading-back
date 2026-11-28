@@ -3,9 +3,7 @@ from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Request, s
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from typing import List, Dict, Any
 
 from app.database import (
@@ -13,6 +11,12 @@ from app.database import (
     MARKET_PRICES, PRICE_HISTORY, update_prices_simulation
 )
 from app.seed import seed_database
+from app.migrations import run_migrations
+from app.ratelimit import limiter
+from app.accounts import router as accounts_router, session_response
+from app.prices import router as prices_router
+from app.pricing import today_lima, parity_skg
+from app import roles
 from app import models
 from app.schemas import (
     MarketPricesResponse, BlogPost, BlogPostCreate, DemandPublic, DemandCreate,
@@ -29,23 +33,8 @@ assert_production_config()
 # Inicializar y autocrear tablas de la base de datos
 Base.metadata.create_all(bind=engine)
 
-# Asegurar que la columna comentario exista y el check constraint admita 'cancelado' en Postgres
-try:
-    from sqlalchemy import text
-    with engine.begin() as conn:
-        # Agregar columna comentario si no existe
-        try:
-            conn.execute(text("ALTER TABLE lotes_dashboard ADD COLUMN comentario TEXT"))
-        except Exception:
-            pass
-        # Actualizar restricción de estado en Postgres
-        try:
-            conn.execute(text("ALTER TABLE lotes_dashboard DROP CONSTRAINT IF EXISTS chk_estado_valido"))
-            conn.execute(text("ALTER TABLE lotes_dashboard ADD CONSTRAINT chk_estado_valido CHECK (estado IN ('comprado', 'consolidado', 'entregado', 'cobrado', 'cancelado'))"))
-        except Exception:
-            pass
-except Exception:
-    pass
+# Columnas nuevas en tablas existentes, constraint de lotes y rol productor->socio.
+run_migrations(engine)
 
 app = FastAPI(
     title="Wari Trading Co API",
@@ -53,19 +42,13 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Rate limiting (protege el login de fuerza bruta). Almacenamiento en memoria:
-# suficiente para una sola instancia; con varias réplicas usar Redis vía
-# `storage_uri`.
-def _client_ip(request: Request) -> str:
-    """IP real del cliente. Detrás del proxy de Railway/Vercel el socket es el
-    del proxy, así que tomamos la primera entrada de X-Forwarded-For."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return get_remote_address(request)
-
-limiter = Limiter(key_func=_client_ip)
+# Rate limiting: ver app/ratelimit.py
 app.state.limiter = limiter
+
+# Cuentas: registro, invitaciones, gestión de usuarios e historial.
+app.include_router(accounts_router)
+# Precio del día y calculadora de compra (etapa 2).
+app.include_router(prices_router)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -252,9 +235,12 @@ def get_ports_logistics(db: Session = Depends(get_db)):
 @app.post("/api/auth/login", response_model=TokenResponse)
 @limiter.limit("5/minute; 30/hour")
 def login(request: Request, credentials: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == credentials.email).first()
-    if not user or not verify_password(credentials.password, user.password_hash):
+    email = credentials.email.strip().lower()
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if not user or not verify_password(credentials.password, user.password_hash or ""):
         raise HTTPException(status_code=401, detail="Email o contraseña incorrectos")
+    if user.status == roles.STATUS_SUSPENDED:
+        raise HTTPException(status_code=403, detail="Cuenta suspendida. Contacta al administrador.")
 
     # Migración transparente: si el valor guardado era texto plano heredado,
     # lo reemplazamos por un hash bcrypt en el primer login exitoso.
@@ -262,17 +248,7 @@ def login(request: Request, credentials: LoginRequest, db: Session = Depends(get
         user.password_hash = hash_password(credentials.password)
         db.commit()
 
-    token = create_access_token(user.email, user.role)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {
-            "email": user.email,
-            "name": user.name,
-            "name_en": user.name_en,
-            "role": user.role
-        }
-    }
+    return session_response(user)
 
 # 8. Portal Operativo Protegido por Roles
 @app.get("/api/portal/data")
@@ -348,7 +324,7 @@ def get_portal_data(current_user: dict = Depends(get_current_user), db: Session 
             }
         }
     
-    elif role == "productor":
+    elif role == roles.SOCIO:
         user_deliveries = db.query(models.HarvestDelivery).filter(
             models.HarvestDelivery.producer_email == current_user["email"]
         ).order_by(models.HarvestDelivery.date.desc()).all()
@@ -422,6 +398,16 @@ def get_portal_data(current_user: dict = Depends(get_current_user), db: Session 
             ]
         }
     
+    elif role in (roles.COLABORADOR, roles.ALMACEN):
+        # Sus módulos (compras/ventas/cotizaciones y stock/recepciones/despachos)
+        # llegan en las etapas 3-5. Por ahora solo el saludo y la lista de módulos.
+        modules = (
+            ["compras", "ventas", "pedidos", "cotizaciones", "precio_maximo"]
+            if role == roles.COLABORADOR
+            else ["stock", "inventario", "recepciones", "despachos"]
+        )
+        return {"summary": f"Bienvenido, {current_user['name']}", "modules": modules}
+
     raise HTTPException(status_code=400, detail="Rol no reconocido")
 
 # 9. Endpoints de Cosechas y Entregas (Flujo Productor / Administrador)
@@ -429,7 +415,7 @@ def get_portal_data(current_user: dict = Depends(get_current_user), db: Session 
 def create_harvest(
     harvest: HarvestCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(check_role(["productor"]))
+    current_user: dict = Depends(check_role([roles.SOCIO]))
 ):
     # Obtener el ID autoincremental de la base de datos
     new_delivery = models.HarvestDelivery(
@@ -595,7 +581,7 @@ def create_direct_purchase(
 # 10.1 Pestaña HOY: Obtener y calcular cotizaciones y precios de compra máx
 @app.get("/api/dashboard/prices")
 def get_dashboard_prices(db: Session = Depends(get_db), current_user: dict = Depends(check_role(["admin"]))):
-    today = datetime.date.today()
+    today = today_lima()
     # Buscar si ya se publicó algún precio hoy
     precios_hoy = db.query(models.PrecioDiario).filter(models.PrecioDiario.fecha == today).all()
     precios_hoy_dict = {p.producto: p for p in precios_hoy}
@@ -647,6 +633,16 @@ def get_dashboard_prices(db: Session = Depends(get_db), current_user: dict = Dep
         }
     }
     
+    # Si hoy ya se publicó con la calculadora (/api/precios), mostrar esos valores
+    # confirmados por el admin en lugar de la cotización automática.
+    for code, row in precios_hoy_dict.items():
+        if code in productos:
+            if row.cotizacion_intl:
+                productos[code]["cotizacion_intl"] = row.cotizacion_intl
+            productos[code]["tipo_cambio"] = row.tipo_cambio
+            productos[code]["compra_max_skg"] = row.compra_max_skg
+            productos[code]["precio_zona_skg"] = row.precio_zona_skg
+
     # Verificar lotes sin venta calzada (lotes sin comprador o sin precio de venta pactado)
     lotes_sin_calzar = db.query(models.LoteDashboard).filter(
         ((models.LoteDashboard.precio_venta_pactado_skg == None) | (models.LoteDashboard.comprador == None)) &
@@ -687,7 +683,7 @@ def publish_dashboard_price(data: dict, db: Session = Depends(get_db), current_u
     if not producto or compra_publicada_skg is None:
         raise HTTPException(status_code=400, detail="Faltan datos obligatorios para la publicación")
         
-    today = datetime.date.today()
+    today = today_lima()
     
     # Buscar si ya existe
     precio = db.query(models.PrecioDiario).filter(
@@ -700,8 +696,8 @@ def publish_dashboard_price(data: dict, db: Session = Depends(get_db), current_u
         if venta_ref_skg is not None:
             precio.venta_ref_skg = venta_ref_skg
     else:
-        # Calcular paridad_skg teórica
-        paridad = compra_max_skg + 0.90
+        # Paridad teórica con la fórmula de negocio (app/pricing.py)
+        paridad = parity_skg(producto, cotizacion_intl, tipo_cambio) if producto in ("cafe_pergamino", "cacao_conv") else None
         precio = models.PrecioDiario(
             fecha=today,
             producto=producto,

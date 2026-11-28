@@ -7,6 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from app.database import get_db, settings, DEV_SECRET_KEY
 from app import models
+from app.roles import STATUS_SUSPENDED
 
 SECRET_KEY = settings.SECRET_KEY
 ALGORITHM = "HS256"
@@ -19,6 +20,18 @@ if SECRET_KEY == DEV_SECRET_KEY:
     )
 
 security = HTTPBearer()
+
+
+def user_to_dict(user: models.User) -> dict:
+    return {
+        "email": user.email,
+        "name": user.name,
+        "name_en": user.name_en,
+        "role": user.role,
+        "buyer_type": user.buyer_type,
+        "status": user.status,
+        "company": user.company,
+    }
 
 def create_access_token(email: str, role: str) -> str:
     payload = {
@@ -39,13 +52,12 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         user = db.query(models.User).filter(models.User.email == email).first()
         if user is None:
             raise HTTPException(status_code=401, detail="User not found")
-            
-        return {
-            "email": user.email,
-            "name": user.name,
-            "name_en": user.name_en,
-            "role": user.role
-        }
+        if user.status == STATUS_SUSPENDED:
+            raise HTTPException(status_code=403, detail="Cuenta suspendida")
+
+        # El rol se lee siempre de la BD (no del token): si el admin lo cambia,
+        # aplica en la siguiente petición.
+        return user_to_dict(user)
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Could not validate credentials")
 

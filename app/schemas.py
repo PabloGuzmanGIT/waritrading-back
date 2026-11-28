@@ -1,3 +1,4 @@
+import datetime
 from pydantic import BaseModel, EmailStr, Field
 from typing import List, Optional, Dict, Any
 
@@ -103,6 +104,9 @@ class UserProfile(BaseModel):
     name: str
     name_en: str
     role: str
+    buyer_type: Optional[str] = None
+    status: Optional[str] = None
+    company: Optional[str] = None
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -164,3 +168,82 @@ class DirectPurchaseCreate(BaseModel):
     humedad_pct: Optional[float] = None
     comprador: Optional[str] = None
     precio_venta_pactado_skg: Optional[float] = None
+
+
+# ==============================================================================
+# Cuentas: registro, invitaciones y gestión de usuarios
+# ==============================================================================
+from typing import Literal  # noqa: E402
+
+
+class RegisterRequest(BaseModel):
+    """Registro libre de socios y compradores (quedan activos de inmediato)."""
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["socio", "comprador"]
+    buyer_type: Optional[Literal["volumen", "final"]] = None
+    company: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    country: Optional[str] = Field(default=None, max_length=80)
+    accept_privacy: bool
+
+
+class InvitationCreate(BaseModel):
+    email: EmailStr
+    role: Literal["admin", "colaborador", "almacen"]
+
+
+class InvitationInfo(BaseModel):
+    email: EmailStr
+    role: str
+    expires_at: datetime.datetime
+
+
+class InvitationOut(BaseModel):
+    id: int
+    email: EmailStr
+    role: str
+    invited_by: str
+    created_at: datetime.datetime
+    expires_at: datetime.datetime
+    status: str  # pendiente | aceptada | vencida | revocada
+    invite_url: Optional[str] = None  # solo al crearla (para compartir por WhatsApp)
+    email_sent: Optional[bool] = None
+
+
+class InvitationAccept(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=8, max_length=128)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    accept_privacy: bool
+
+
+class UserAdminOut(BaseModel):
+    email: EmailStr
+    name: str
+    role: str
+    buyer_type: Optional[str] = None
+    status: str
+    company: Optional[str] = None
+    phone: Optional[str] = None
+    country: Optional[str] = None
+    auth_provider: str
+    invited_by: Optional[str] = None
+    created_at: Optional[datetime.datetime] = None
+
+
+class UserAdminUpdate(BaseModel):
+    role: Optional[Literal["admin", "colaborador", "almacen", "socio", "comprador"]] = None
+    buyer_type: Optional[Literal["volumen", "final"]] = None
+    status: Optional[Literal["activo", "suspendido"]] = None
+
+
+class AuditOut(BaseModel):
+    id: int
+    at: datetime.datetime
+    actor_email: Optional[str] = None
+    action: str
+    entity: str
+    entity_id: Optional[str] = None
+    detail: Optional[dict] = None

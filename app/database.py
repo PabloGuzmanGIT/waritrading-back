@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     CONTACT_EMAIL_FROM: str = ""
     CONTACT_EMAIL_TO: str = ""
 
+    # URL pública del frontend, para armar enlaces en correos (invitaciones).
+    PUBLIC_SITE_URL: str = "http://localhost:3000"
+    # Correo del admin que recibe alertas (registros nuevos, copias de cotizaciones).
+    ADMIN_NOTIFY_EMAIL: str = ""
+    # Vigencia de los enlaces de invitación.
+    INVITE_TTL_HOURS: int = 72
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -58,6 +65,15 @@ class Settings(BaseSettings):
     @property
     def contact_email_to_list(self) -> list[str]:
         return [e.strip() for e in self.CONTACT_EMAIL_TO.split(",") if e.strip()]
+
+    @property
+    def admin_notify_list(self) -> list[str]:
+        return [e.strip() for e in self.ADMIN_NOTIFY_EMAIL.split(",") if e.strip()]
+
+    @property
+    def email_enabled(self) -> bool:
+        """Hay credenciales para enviar correos transaccionales (invitaciones, alertas)."""
+        return bool(self.RESEND_API_KEY and self.CONTACT_EMAIL_FROM)
 
     @property
     def contact_email_enabled(self) -> bool:

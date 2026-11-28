@@ -1,7 +1,8 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Float, Boolean, Date, JSON, ForeignKey, CheckConstraint
+from sqlalchemy import Column, Integer, String, Float, Boolean, Date, DateTime, JSON, ForeignKey, CheckConstraint
 from sqlalchemy.orm import relationship
 from app.database import Base
+from app.timeutil import utcnow
 
 # 1. Usuarios
 class User(Base):
@@ -10,8 +11,48 @@ class User(Base):
     email = Column(String, primary_key=True, index=True)
     name = Column(String, nullable=False)
     name_en = Column(String, nullable=False)
-    role = Column(String, nullable=False)  # admin, productor, comprador
-    password_hash = Column(String, nullable=False)
+    role = Column(String, nullable=False)  # ver app/roles.py
+    # Nulo para cuentas que solo entran con Google (etapa final).
+    password_hash = Column(String, nullable=True)
+    buyer_type = Column(String, nullable=True)  # solo comprador: volumen | final
+    status = Column(String, nullable=False, default="activo", server_default="activo")
+    company = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
+    country = Column(String, nullable=True)
+    auth_provider = Column(String, nullable=False, default="password", server_default="password")
+    privacy_accepted_at = Column(DateTime, nullable=True)
+    privacy_version = Column(String, nullable=True)
+    invited_by = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=True, default=utcnow)
+
+
+# 1b. Invitaciones a usuarios internos (admin, colaborador, almacén)
+class Invitation(Base):
+    __tablename__ = "invitations"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    email = Column(String, nullable=False, index=True)
+    role = Column(String, nullable=False)
+    # Solo se guarda el hash SHA-256 del token; el token en claro va en el enlace.
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    invited_by = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    accepted_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+
+# 1c. Historial de cambios (quién hizo qué y cuándo)
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    at = Column(DateTime, nullable=False, index=True)
+    actor_email = Column(String, nullable=True, index=True)  # nulo = sistema / anónimo
+    action = Column(String, nullable=False)  # p. ej. user.register, invitation.create
+    entity = Column(String, nullable=False)  # p. ej. user, invitation, lote
+    entity_id = Column(String, nullable=True)
+    detail = Column(JSON, nullable=True)
 
 # 2. Artículos de Blog
 class BlogPost(Base):
@@ -115,12 +156,17 @@ class PrecioDiario(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     fecha = Column(Date, nullable=False)
     producto = Column(String, nullable=False)  # cafe_pergamino, cacao_conv, cacao_fino
-    cotizacion_intl = Column(Float, nullable=False)      # ¢/lb café | US$/t cacao
+    # Fino de aroma no tiene cotización de bolsa: cotizacion_intl y paridad nulas.
+    cotizacion_intl = Column(Float, nullable=True)       # ¢/lb café | US$/t cacao
     tipo_cambio = Column(Float, nullable=False)
-    paridad_skg = Column(Float, nullable=False)          # valor teórico S//kg
-    compra_max_skg = Column(Float, nullable=False)       # según fórmula (costos 1.15 café / 0.95 cacao)
-    compra_publicada_skg = Column(Float, nullable=True)  # ajuste manual
+    paridad_skg = Column(Float, nullable=True)           # valor teórico S//kg
+    compra_max_skg = Column(Float, nullable=False)       # según fórmula (ver app/pricing.py)
+    compra_publicada_skg = Column(Float, nullable=True)  # lo que ve el equipo (puede ajustarse a mano)
     venta_ref_skg = Column(Float, nullable=True)         # mejor cotización exportador
+    precio_zona_skg = Column(Float, nullable=True)       # lo que se paga hoy en el valle (lo ingresa el admin)
+    margen_objetivo_skg = Column(Float, nullable=True)
+    actualizado_por = Column(String, nullable=True)
+    actualizado_at = Column(DateTime, nullable=True)
     fuente = Column(String, default="n8n")
 
     __table_args__ = (

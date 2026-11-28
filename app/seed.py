@@ -19,7 +19,7 @@ USERS_SEED = {
         "email": "productor@waritradingfoods.com",
         "name": "Jorge Condori (Coop. Satipo)",
         "name_en": "Jorge Condori (Satipo Coop)",
-        "role": "productor",
+        "role": "socio",
         "password": settings.SEED_PRODUCTOR_PASSWORD,
     },
     "comprador@waritradingfoods.com": {
@@ -27,6 +27,7 @@ USERS_SEED = {
         "name": "Michael Green (EuroFoods)",
         "name_en": "Michael Green (EuroFoods)",
         "role": "comprador",
+        "buyer_type": "volumen",
         "password": settings.SEED_COMPRADOR_PASSWORD,
     }
 }
@@ -282,6 +283,7 @@ def seed_database(db: Session):
                 name=u["name"],
                 name_en=u["name_en"],
                 role=u["role"],
+                buyer_type=u.get("buyer_type"),
                 password_hash=hash_password(u["password"]),
             )
             db.add(user)
