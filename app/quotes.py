@@ -20,7 +20,6 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app import models, roles
-from app.ai_extract import ExtractError, extract_quote_request
 from app.audit import log_action
 from app.auth import check_role
 from app.database import get_db
@@ -82,10 +81,6 @@ class QuoteIn(BaseModel):
     items: List[QuoteItemIn] = Field(min_length=1, max_length=30)
     origen: Literal["manual", "correo"] = "manual"
     texto_origen: Optional[str] = Field(default=None, max_length=30_000)
-
-
-class ExtractIn(BaseModel):
-    texto: str = Field(min_length=1, max_length=30_000)
 
 
 # ------------------------------------------------------------------------------
@@ -302,15 +297,6 @@ def calculate(item: QuoteItemIn, db: Session = Depends(get_db), user: dict = Dep
     is_admin = user["role"] == roles.ADMIN
     out = _build_item(db, item, allow_cost_edits=is_admin)
     return out if is_admin else _strip_costs(out)
-
-
-@router.post("/api/cotizador/extraer")
-def extract(data: ExtractIn, db: Session = Depends(get_db), user: dict = Depends(staff)):
-    try:
-        draft = extract_quote_request(data.texto)
-    except ExtractError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc))
-    return {**draft.model_dump(), "tipo_cambio_hoy": _today_fx(db)}
 
 
 # ------------------------------------------------------------------------------

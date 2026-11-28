@@ -288,7 +288,7 @@ class Cotizacion(Base):
     total_pen = Column(Float, nullable=False)
     total_moneda = Column(Float, nullable=False)
     origen = Column(String, nullable=False, default="manual")          # manual | correo
-    texto_origen = Column(String, nullable=True)                       # correo/pregunta original
+    texto_origen = Column(String, nullable=True)                       # mensaje del cliente pegado como referencia
     creado_por = Column(String, nullable=False)
     created_at = Column(DateTime, nullable=False)
     actualizado_por = Column(String, nullable=True)
