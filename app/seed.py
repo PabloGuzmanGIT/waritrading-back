@@ -4,6 +4,7 @@ from app import models
 from app.database import settings, WEAK_SEED_PASSWORDS
 from app.security import hash_password
 from app.training_seed import seed_cursos
+from app.catalog_seed import seed_productos
 
 # Datos semilla de usuarios. La contraseña se toma de variables de entorno
 # (SEED_*_PASSWORD) para no dejar credenciales fijas en el repo; los defaults
@@ -457,5 +458,8 @@ def seed_database(db: Session):
 
     # 10. Catálogo de capacitaciones
     seed_cursos(db)
+
+    # 11. Catálogo de productos (tienda + corporativo)
+    seed_productos(db)
 
     db.commit()

@@ -17,6 +17,7 @@ from app.accounts import router as accounts_router, session_response
 from app.prices import router as prices_router
 from app.quotes import router as quotes_router
 from app.training import router as training_router
+from app.catalog import router as catalog_router
 from app.pricing import today_lima, parity_skg
 from app import roles
 from app import models
@@ -55,6 +56,8 @@ app.include_router(prices_router)
 app.include_router(quotes_router)
 # Capacitaciones: catálogo, lista de interés, ediciones e inscripciones.
 app.include_router(training_router)
+# Catálogo de productos: /tienda (retail) y /products (corporativo) + CMS admin.
+app.include_router(catalog_router)
 
 
 @app.exception_handler(RateLimitExceeded)

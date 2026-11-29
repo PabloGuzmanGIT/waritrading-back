@@ -386,3 +386,56 @@ class Inscripcion(Base):
     asistio = Column(Boolean, nullable=False, default=False)
     notas = Column(String, nullable=True)
     created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+# ------------------------------------------------------------------------------
+# Catálogo de productos (CMS del portal). Alimenta /tienda (retail, con precio)
+# y /products (corporativo, sin precio: MOQ + cotización).
+# ------------------------------------------------------------------------------
+
+class Producto(Base):
+    """Producto del catálogo. Textos por idioma en `contenido` =
+    {"es": {...}, "en": {...}, "ja"?: {...}} con las claves: nombre, eyebrow,
+    resumen, descripcion, notas[], ofertas[{t, d, moq?, propio?}], specs[[label, valor]].
+    `imagenes` = [{url, public_id?, alt: {es, en}}]; la primera es la portada."""
+    __tablename__ = "productos"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    slug = Column(String, nullable=False, unique=True, index=True)
+    linea = Column(String, nullable=False, index=True)       # retail | corporativo
+    categoria = Column(String, nullable=False)               # cafe | cacao | chocolate | derivado | maquila | private_label
+    estado = Column(String, nullable=False, default="borrador")  # borrador | publicado | archivado
+    destacado = Column(Boolean, nullable=False, default=False)
+    orden = Column(Integer, nullable=False, default=0)
+    origen = Column(String, nullable=True)
+    moq_kg = Column(Float, nullable=True)                    # solo corporativo
+    propio = Column(Boolean, nullable=False, default=True)   # planta propia vs. aliada
+    cotizador_codigo = Column(String, nullable=True)         # clave de ParametroCosteo
+    contenido = Column(JSON, nullable=False)
+    imagenes = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime, nullable=True, default=utcnow)
+    updated_at = Column(DateTime, nullable=True)
+    actualizado_por = Column(String, nullable=True)
+
+    presentaciones = relationship(
+        "PresentacionProducto", back_populates="producto",
+        cascade="all, delete-orphan", order_by="PresentacionProducto.orden",
+    )
+
+
+class PresentacionProducto(Base):
+    """Presentación vendible (peso + molienda). `precio_pen` solo se expone en la
+    API pública si el producto es retail."""
+    __tablename__ = "presentaciones_producto"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    producto_id = Column(Integer, ForeignKey("productos.id", ondelete="CASCADE"), nullable=False, index=True)
+    etiqueta = Column(String, nullable=False)                # "250 g"
+    peso_g = Column(Integer, nullable=True)
+    molienda = Column(String, nullable=False, default="na")  # grano | molido | na
+    precio_pen = Column(Float, nullable=True)
+    sku = Column(String, nullable=True)
+    disponible = Column(Boolean, nullable=False, default=True)
+    orden = Column(Integer, nullable=False, default=0)
+
+    producto = relationship("Producto", back_populates="presentaciones")
