@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.database import settings, WEAK_SEED_PASSWORDS
 from app.security import hash_password
+from app.training_seed import seed_cursos
 
 # Datos semilla de usuarios. La contraseña se toma de variables de entorno
 # (SEED_*_PASSWORD) para no dejar credenciales fijas en el repo; los defaults
@@ -453,5 +454,8 @@ def seed_database(db: Session):
         e2 = models.EventoMercado(fecha=datetime.date(2026, 9, 5), titulo="Buen clima en África Occidental estabiliza cacao", detalle="Lluvias favorables en Costa de Marfil alivian tensiones en el suministro de granos para la temporada principal que inicia en octubre.", impacto="bajista", producto="cacao_conv")
         db.add_all([e1, e2])
         print("Semilla: Eventos de mercado cargados con éxito.")
+
+    # 10. Catálogo de capacitaciones
+    seed_cursos(db)
 
     db.commit()

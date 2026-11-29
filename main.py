@@ -16,6 +16,7 @@ from app.ratelimit import limiter
 from app.accounts import router as accounts_router, session_response
 from app.prices import router as prices_router
 from app.quotes import router as quotes_router
+from app.training import router as training_router
 from app.pricing import today_lima, parity_skg
 from app import roles
 from app import models
@@ -52,6 +53,8 @@ app.include_router(accounts_router)
 app.include_router(prices_router)
 # Cotizador de producto final y maquila.
 app.include_router(quotes_router)
+# Capacitaciones: catálogo, lista de interés, ediciones e inscripciones.
+app.include_router(training_router)
 
 
 @app.exception_handler(RateLimitExceeded)

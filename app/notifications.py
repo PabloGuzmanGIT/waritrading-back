@@ -183,3 +183,93 @@ def build_quote_email(q, pdf_bytes: bytes, to: list[str], cc: list[str], lang: s
     if reply_to:
         payload["reply_to"] = reply_to
     return payload
+
+
+# ==============================================================================
+# Capacitaciones (ver app/training.py)
+# ==============================================================================
+
+def _portal_link(path: str) -> str:
+    return f"{settings.PUBLIC_SITE_URL.rstrip('/')}/es/portal/{path}"
+
+
+def build_training_interest_email(interes, curso_titulo: str | None, fecha: str | None) -> dict:
+    """Aviso interno: alguien se anotó en la lista de interés."""
+    tipo = "corporativo" if interes.tipo == "corporativo" else "individual"
+    rows = [
+        ("Curso", curso_titulo or "Capacitación a medida (sin curso específico)"),
+        ("Fecha elegida", fecha),
+        ("Tipo", tipo),
+        ("Nombre", interes.nombre),
+        ("Empresa", interes.empresa),
+        ("N.° de personas", interes.n_personas),
+        ("Correo", interes.email),
+        ("WhatsApp", interes.whatsapp),
+        ("Ciudad", interes.ciudad),
+        ("Idioma del sitio", interes.idioma),
+    ]
+    summary = "\n".join(f"{label}: {value}" for label, value in rows if value)
+    payload = {
+        "to": settings.contact_email_to_list,
+        "subject": _one_line(f"Interés en capacitación: {curso_titulo or 'a medida'} ({tipo})")[:150],
+        "text": f"{summary}\n\nMensaje:\n{interes.mensaje or '—'}\n\n"
+                f"Gestiónalo en {_portal_link('capacitaciones')}\n",
+    }
+    if interes.email:
+        payload["reply_to"] = interes.email
+    return payload
+
+
+def build_training_minimum_email(curso_titulo: str, edicion, separados: int) -> dict:
+    """Aviso interno: la edición llegó al cupo mínimo (ya se puede contratar al especialista)."""
+    return {
+        "to": settings.contact_email_to_list,
+        "subject": _one_line(f"Cupo mínimo alcanzado: {curso_titulo} ({edicion.fecha_inicio.isoformat()})")[:150],
+        "text": (
+            f"La edición de \"{curso_titulo}\" del {edicion.fecha_inicio.isoformat()} ya tiene "
+            f"{separados} cupos separados o pagados (mínimo {edicion.cupo_minimo}, máximo {edicion.cupo_maximo}).\n\n"
+            "Siguiente paso: confirmar al especialista, pasar la edición a \"confirmada\" y avisar a los "
+            f"participantes desde el portal:\n{_portal_link('capacitaciones')}\n"
+        ),
+    }
+
+
+_AVISO_TEXTOS = {
+    "es": {
+        "confirmacion": ("Curso confirmado", "Tu curso está confirmado. Te esperamos."),
+        "reprogramacion": ("Curso reprogramado", "No llegamos al cupo mínimo en la fecha prevista y reprogramamos el curso. Tu cupo separado se mantiene para la nueva fecha."),
+        "cancelacion": ("Curso cancelado", "Lamentablemente el curso no llegó al cupo mínimo y se canceló. Te devolveremos el adelanto; nos comunicaremos contigo para coordinar."),
+        "recordatorio": ("Recordatorio de curso", "Te recordamos los datos de tu curso."),
+        "fecha": "Fecha", "lugar": "Lugar", "firma": "Equipo de capacitaciones\nWari Trading Foods",
+    },
+    "en": {
+        "confirmacion": ("Course confirmed", "Your course is confirmed. We look forward to seeing you."),
+        "reprogramacion": ("Course rescheduled", "We did not reach the minimum group size for the planned date, so the course has been rescheduled. Your reserved seat is kept for the new date."),
+        "cancelacion": ("Course cancelled", "Unfortunately the course did not reach the minimum group size and has been cancelled. We will refund your deposit and contact you to arrange it."),
+        "recordatorio": ("Course reminder", "Here is a reminder of your course details."),
+        "fecha": "Date", "lugar": "Venue", "firma": "Training team\nWari Trading Foods",
+    },
+}
+
+
+def build_training_participant_email(to: str, curso_titulo: str, edicion, tipo: str, mensaje: str,
+                                     lang: str, reply_to: str | None = None) -> dict:
+    """Correo manual del staff a un participante (confirmación, reprogramación, etc.)."""
+    t = _AVISO_TEXTOS["en" if lang == "en" else "es"]
+    asunto, cuerpo = t[tipo]
+    texto = (
+        f"{cuerpo}\n\n"
+        f"{curso_titulo}\n"
+        f"{t['fecha']}: {edicion.fecha_inicio.isoformat()}\n"
+        f"{t['lugar']}: {edicion.lugar}\n\n"
+        + (mensaje.strip() + "\n\n" if mensaje.strip() else "")
+        + t["firma"]
+    )
+    payload = {
+        "to": [to],
+        "subject": _one_line(f"{asunto}: {curso_titulo}")[:150],
+        "text": texto,
+    }
+    if reply_to:
+        payload["reply_to"] = reply_to
+    return payload

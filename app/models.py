@@ -296,3 +296,93 @@ class Cotizacion(Base):
     enviado_at = Column(DateTime, nullable=True)                       # último envío por correo
     enviado_a = Column(String, nullable=True)
     enviado_por = Column(String, nullable=True)
+
+
+# ==============================================================================
+# Capacitaciones (ver app/training.py)
+# ==============================================================================
+
+class Curso(Base):
+    """Curso del catálogo. Los textos van en `contenido` = {"es": {...}, "en": {...}}
+    con las claves: titulo, resumen, publico, aprendizajes[], temario[], incluye[]."""
+    __tablename__ = "cursos"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    slug = Column(String, nullable=False, unique=True, index=True)
+    categoria = Column(String, nullable=False)          # cafe | cacao | tostado | marketing | origen | corporativo
+    formato = Column(String, nullable=False)            # planta | in_company | gira
+    nivel = Column(String, nullable=False, default="inicial")  # inicial | intermedio | avanzado
+    duracion_horas = Column(Float, nullable=True)
+    precio_referencial_pen = Column(Float, nullable=True)  # null = "Consultar"
+    estado = Column(String, nullable=False, default="en_preparacion")  # borrador | en_preparacion | abierto | cerrado
+    destacado = Column(Boolean, nullable=False, default=False)
+    orden = Column(Integer, nullable=False, default=0)
+    imagen_url = Column(String, nullable=True)
+    contenido = Column(JSON, nullable=False)
+    created_at = Column(DateTime, nullable=True, default=utcnow)
+    updated_at = Column(DateTime, nullable=True)
+    actualizado_por = Column(String, nullable=True)
+
+
+class EdicionCurso(Base):
+    """Fecha concreta de un curso. Se confirma solo si se llega al cupo mínimo
+    (se contrata un especialista) antes de `fecha_limite_confirmacion`."""
+    __tablename__ = "ediciones_curso"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    curso_id = Column(Integer, ForeignKey("cursos.id"), nullable=False, index=True)
+    fecha_inicio = Column(Date, nullable=False)
+    lugar = Column(String, nullable=False, default="Planta Wari, Ayacucho")
+    cupo_minimo = Column(Integer, nullable=False)
+    cupo_maximo = Column(Integer, nullable=False)
+    fecha_limite_confirmacion = Column(Date, nullable=False)
+    precio_pen = Column(Float, nullable=False)
+    adelanto_pen = Column(Float, nullable=False, default=0)
+    # Costos: solo staff (nunca en la API pública).
+    honorario_especialista_pen = Column(Float, nullable=False, default=0)
+    viaticos_pen = Column(Float, nullable=False, default=0)
+    costos_fijos_pen = Column(Float, nullable=False, default=0)
+    insumos_por_persona_pen = Column(Float, nullable=False, default=0)
+    estado = Column(String, nullable=False, default="tentativa")  # tentativa | confirmada | reprogramada | cancelada | realizada
+    notas = Column(String, nullable=True)
+    minimo_avisado_at = Column(DateTime, nullable=True)  # alerta "se llegó al mínimo" ya enviada
+    created_at = Column(DateTime, nullable=True, default=utcnow)
+    creado_por = Column(String, nullable=True)
+
+
+class InteresCurso(Base):
+    """Lista de interés (sin compromiso) desde la web."""
+    __tablename__ = "intereses_curso"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    curso_id = Column(Integer, ForeignKey("cursos.id"), nullable=True, index=True)  # null = solicitud corporativa genérica
+    edicion_id = Column(Integer, ForeignKey("ediciones_curso.id"), nullable=True)
+    tipo = Column(String, nullable=False, default="individual")  # individual | corporativo
+    nombre = Column(String, nullable=False)
+    email = Column(String, nullable=True)
+    whatsapp = Column(String, nullable=True)
+    empresa = Column(String, nullable=True)
+    ciudad = Column(String, nullable=True)
+    n_personas = Column(Integer, nullable=True)
+    mensaje = Column(String, nullable=True)
+    idioma = Column(String, nullable=True)
+    estado = Column(String, nullable=False, default="nuevo")  # nuevo | contactado | inscrito | descartado
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class Inscripcion(Base):
+    """Participante de una edición. El pago se cobra fuera del sistema (Yape /
+    transferencia) y aquí solo se registra su estado."""
+    __tablename__ = "inscripciones_curso"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    edicion_id = Column(Integer, ForeignKey("ediciones_curso.id"), nullable=False, index=True)
+    interes_id = Column(Integer, ForeignKey("intereses_curso.id"), nullable=True)
+    nombre = Column(String, nullable=False)
+    email = Column(String, nullable=True)
+    whatsapp = Column(String, nullable=True)
+    estado_pago = Column(String, nullable=False, default="interesado")  # interesado | separo | pagado | devuelto
+    monto_pagado_pen = Column(Float, nullable=False, default=0)
+    asistio = Column(Boolean, nullable=False, default=False)
+    notas = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
