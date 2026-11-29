@@ -347,19 +347,20 @@ def get_portal_data(current_user: dict = Depends(get_current_user), db: Session 
                 "producer_email": d.producer_email
             })
         
+        # Precio de compra publicado HOY por el admin (hora Lima). Nunca el de ayer:
+        # si hoy no se publicó, la lista va vacía y el portal lo dice.
+        nombres = {"cafe_pergamino": "Café pergamino", "cacao_conv": "Cacao convencional (seco)", "cacao_fino": "Cacao fino de aroma (seco)"}
+        precios_hoy = db.query(models.PrecioDiario).filter(models.PrecioDiario.fecha == today_lima()).all()
+        daily_prices = [
+            {"producto": p.producto, "nombre": nombres.get(p.producto, p.producto), "compra_skg": p.compra_publicada_skg}
+            for p in precios_hoy if p.compra_publicada_skg is not None
+        ]
+
         return {
             "summary": f"Bienvenido, {current_user['name']}",
-            "cooperative_details": {
-                "name": "Cooperativa Agraria Valles de Satipo",
-                "members": 128,
-                "devida_partnership": True,
-                "location": "Satipo, Junín"
-            },
+            "profile": {"name": current_user["name"], "company": current_user.get("company")},
             "your_deliveries": deliveries_list,
-            "price_history_reference": {
-                "cacao_base_pen_kg": 18.50,
-                "cacao_premium_pen_kg": 21.50
-            }
+            "daily_prices": daily_prices,
         }
     
     elif role == "comprador":
@@ -387,18 +388,10 @@ def get_portal_data(current_user: dict = Depends(get_current_user), db: Session 
             })
             
         return {
-            "summary": "Panel de Comprador Internacional",
-            "company": "EuroFoods AG",
+            "summary": "Panel de Comprador",
+            "company": current_user.get("company"),
+            "buyer_type": current_user.get("buyer_type"),
             "my_active_requests": demands_list,
-            "logistics_status": [
-                {
-                    "lot_code": "WT-2026-PL01",
-                    "product": "Palta Hass",
-                    "destination": "Puerto de Róterdam",
-                    "eta": "2026-07-13",
-                    "status": "En Tránsito Marítimo"
-                }
-            ]
         }
     
     elif role in (roles.COLABORADOR, roles.ALMACEN):
